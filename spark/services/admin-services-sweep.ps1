@@ -9,7 +9,7 @@ $disable = @(
   'NcdAutoSetup', 'lmhosts', 'QWAVE', 'InventorySvc', 'PcaSvc', 'wuqisvc', 'WSearch'
 )
 $manual = @(
-  'SysMain', 'WSAIFabricSvc', 'OptionsPlusUpdaterService', 'DellTechHub', 'DellClientManagementService',
+  'SysMain', 'WSAIFabricSvc', 'OptionsPlusUpdaterService', 'DellClientManagementService',   # NOT DellTechHub: DDPM's Network KVM needs it (README, RAM trim)
   'SurfaceExperienceService-76.10212.108.3',
   'WSLService', 'vmcompute', 'hns', 'nvagent', 'CodexSandboxService.OpenAI.Codex'
 )
