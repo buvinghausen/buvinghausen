@@ -467,6 +467,30 @@ curl -sSL https://test.nextdns.io   # status ok, protocol DOH, clientName "tails
 
 ---
 
+## Displays (Dell U5226KW · remote virtual display)
+
+The Dell U5226KW presents to this Mac as a 2048×2560 panel and runs at **1024×1280 HiDPI (2×) @ 120 Hz**. The remote session's display shows up as `Virtual 16:9` (3840×2160 backing, 1920×1080 HiDPI @ 60 Hz). `displayplacer` (Homebrew, 1.4.0) sets both.
+
+macOS stores display modes **per arrangement, not per display**: `~/Library/Preferences/ByHost/com.apple.windowserver.displays.<host-uuid>.plist` keeps one `DisplaySets/Configs` entry per set of connected displays, each with its own mode for every display in that set. Dell-only, virtual-only and Dell + virtual are three separate entries, so the Dell's mode in one says nothing about its mode in another.
+
+> **Seen 2026-12-08:** after the network KVM came back with the Dell and `Virtual 16:9` both online, the Dell + virtual entry had the Dell at 2048×2560 **1×** @ 120 Hz while the Dell-only entry still held 1024×1280 2×. Fix, with both displays connected:
+
+```zsh
+displayplacer "id:910B5129-22AB-4CFC-A458-1B74DE76D63F res:1024x1280 hz:120 color_depth:8 enabled:true scaling:on origin:(0,0) degree:0" "id:39B51C20-497B-489D-AC3E-473F7C491E1E res:1920x1080 hz:60 color_depth:4 enabled:true scaling:on origin:(1024,0) degree:0"
+```
+
+`910B5129-…` is the Dell, `39B51C20-…` is `Virtual 16:9`. If the persistent ids stop matching, `displayplacer list` prints the current ones along with a ready-made command for the live arrangement.
+
+Verify:
+
+```zsh
+system_profiler SPDisplaysDataType | grep -E 'U5226|Virtual|UI Looks'
+#   DELL U5226KW:  UI Looks like: 1024 x 1280 @ 120.00Hz
+#   Virtual 16:9:  UI Looks like: 1920 x 1080 @ 60.00Hz
+```
+
+---
+
 ## Code Directory
 
 `~/Developer/` - the macOS convention (Finder gives it the hammer icon), already in use: this repo is `~/Developer/buvinghausen/buvinghausen`. Same layout underneath as the Fedora `~/code/`:
