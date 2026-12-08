@@ -101,7 +101,7 @@ Rule: anything that might be used is **Manual** (starts on demand, off at boot);
 - **Fix:** `Start-Service DellTechHub` (elevated) and keep it Automatic. Starting `Plugins\NKVM\DDPM-NKVM.exe` by hand also brings the injector back for the current session.
 - **`DellClientManagementService`** (the updater) stays on Manual; that hasn't been seen to break anything.
 - **Network:** as of 11-13 the KVM link to the Mac runs over Tailscale (100.x), not the LAN.
-- **Dell Peripheral Core** (`DPMService` + `DPM.exe`, ~170 MB) stays installed for UltraSharp and webcam firmware updates. `DPMService` is set to Manual; start it when updating firmware. The Network KVM was confirmed working with it stopped.
+- **Dell Peripheral Core** (`DPMService` + `DPM.exe`, ~170 MB) stays installed for UltraSharp and webcam firmware updates. **`DPMService` must stay Automatic.** It was set to Manual on 2026-11-12 (event 7040, 12:58). The Network KVM kept working with it stopped, but DDPM stopped listing the Dell Webcam WB526, even though Windows still enumerated the camera as OK. Reverted to Automatic on 2026-11-19.
 - **NVIDIA App overlay** was turned off in NVIDIA App → Settings → Features, saving ~500 MB. The NVIDIA App container and driver stay.
 - **Windows Search UI is fully off:** `HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search` `DisableSearch` = 1 (DWORD), the documented "Fully disable Search UI" policy (Policy CSP Search/DisableSearch). SearchHost and its 6 WebView2 processes (~550-600 MB) no longer run, and free host RAM was 21.2 GB after it.
   - The per-user `DisableSearchBoxSuggestions` = 1 under `HKCU\Software\Policies\Microsoft\Windows\Explorer` was tried first and saved almost nothing (602 → 534 MB), because SearchHost preloads at login anyway. It is still set and harmless.
@@ -169,7 +169,21 @@ The swap is in PowerToys Keyboard Manager's `default.json`, which hot-reloads; t
 - D: = a 500 GB ReFS Dev Drive (VHDX at `C:\DevDrive`).
 - Repos in `D:\src\<org>\<repo>`.
 - `gh` is logged in, with `gh auth setup-git`.
+- **posh-git** 1.1.0 (2026-11-16), per-user from PSGallery, loaded by `Import-Module posh-git` in `C:\Users\buvy\Documents\PowerShell\profile.ps1` (pwsh 7, all hosts). There was no profile before this.
+  - Install: `Install-PSResource posh-git -Repository PSGallery -Scope CurrentUser -TrustRepository`, then `Add-PoshGitToProfile -AllHosts`.
+  - Update: `Update-PSResource posh-git`.
+- **Commit and tag signing: the SSH key in Bitwarden** (2026-11-16, `..\ssh\configure-host-bitwarden.ps1`, no admin). Bitwarden Desktop 2026.10.4 (standalone install) has its SSH agent enabled and owns `\\.\pipe\openssh-ssh-agent`; the Windows `ssh-agent` service is Disabled. No private key for it is on disk, only `~\.ssh\id_ed25519_github.pub`, which the script writes from `ssh-add -L`.
+  - Global git config: `gpg.format=ssh`, `user.signingkey` = that `.pub`, `commit.gpgsign` and `tag.gpgsign` true, `gpg.ssh.allowedSignersFile=~\.ssh\allowed_signers`, and `gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe`.
+  - `gpg.ssh.program` is required. With Git for Windows' bundled `ssh-keygen`, signing fails with `No private key found for public key`; it can't reach the named pipe.
+  - The key (`SHA256:f29JDVPLm6vQjjfPLMeFBcVWrde9cRfMcBaZuKqXU5Y`, comment `GitHub`) is the one registered on GitHub as both Authentication and Signing key. Checked with `gh api users/buvinghausen/ssh_signing_keys`, which needs no extra token scope.
+  - Verified with a throwaway `git commit-tree -S` object: `git verify-commit` reported a good signature. Not yet checked: the Verified badge on a pushed commit.
+  - Signing only. Git still authenticates to GitHub over HTTPS through `gh`; `~\.ssh\config` and `core.sshCommand` are untouched. Signing needs Bitwarden running and unlocked.
 - WSL `FedoraLinux-45`, with a clean snapshot at `D:\wsl\fedora45-clean.tar`.
+- **WSLg and CUDA in the distro** (2026-11-16):
+  - WSLg: `glxinfo -B` (package `glx-utils`) reports `D3D12 (NVIDIA RTX Spark N1X ...)`, accelerated, OpenGL 4.6 on Mesa 26.2.6.
+  - CUDA toolkit 13.5.0 at `/usr/local/cuda-13.5`, installed and kept current by the `cuda` module: `/mnt/d/src/buvinghausen/buvinghausen/update-toolchain.sh cuda`. It follows the Windows driver's CUDA version, so run it after an NVIDIA driver update. Details and the arm64 repo gotcha are in `TOOLCHAIN.md`, "CUDA toolkit (WSL2)".
+  - The toolchain repo is not cloned inside the distro; the module runs from the Dev Drive mount. Only the `cuda` module has been run here.
+  - Anything CUDA in WSL shares the 96 GB GPU side with production `llama-server`, which holds about 86 GB while serving.
 - wslc 3.0.5 (WSL 3.0.5) for dev containers; VS Code `dev.containers.dockerPath` = `wslc`.
 - Docker Desktop 29.9.3 per-user install, started by hand only, used for Testcontainers.
 - NuGet, entirely on the Dev Drive, through machine-wide environment variables. These are the only setting that covers all four of NuGet's folders, and they match how HyperForge's CI steers `NUGET_PACKAGES`:

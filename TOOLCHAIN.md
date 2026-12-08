@@ -1281,9 +1281,38 @@ curl -o ~/.posh-git-sh https://raw.githubusercontent.com/lyze/posh-git-sh/master
 
 ---
 
+## CUDA toolkit (WSL2)
+
+For WSL2 boxes with an NVIDIA GPU. The GPU driver lives on Windows; WSL2 exposes it through `/usr/lib/wsl/lib` (`libcuda.so`, `nvidia-smi`). Inside the distro you install the **toolkit only, never a driver package**.
+
+The `cuda` module (`scripts/update-cuda.sh`) does the whole thing and is the update path too:
+
+```bash
+./update-toolchain.sh cuda
+```
+
+Each run it:
+
+1. Reads `CUDA UMD Version` from `/usr/lib/wsl/lib/nvidia-smi`. That is the CUDA version the Windows driver supports, and it moves when Windows updates the driver.
+2. Adds NVIDIA's dnf repo if it is missing, and removes any other `cuda-*.repo` file (a distro upgrade leaves the old one behind).
+3. Installs `cuda-toolkit-<major>-<minor>` for that version (plus `cmake`). `dnf install` also upgrades it to the newest patch in the repo.
+4. Removes every other `cuda-toolkit-<major>-<minor>`, so a driver update swaps the toolkit instead of stacking them.
+5. Installs the newest GCC that toolkit's `nvcc` accepts. `crt/host_config.h` carries `#if __GNUC__ > N`; when Fedora's default `gcc` is newer than N, the module installs the `gccN`/`gccN-c++` compat packages, otherwise plain `gcc`/`gcc-c++`.
+6. Compiles and runs a one-kernel smoke test with `nvcc`. A pass that exits 0 has run code on the GPU.
+
+On a box with no `/usr/lib/wsl/lib/nvidia-smi` it prints a skip line and exits 0, so a full pass keeps going. If the driver's version is not in NVIDIA's repo yet, it lists the toolkits the repo does carry and exits 1.
+
+The toolkit installs to `/usr/local/cuda-<major>.<minor>` (with `/usr/local/cuda` and `/usr/local/cuda-<major>` symlinks) and is **not** put on `PATH`; reference `nvcc` by absolute path.
+
+> **Gotcha - arm64 repo:** NVIDIA calls arm64 `sbsa`, and its Fedora `sbsa` repos (`fedora44`, `fedora45`) hold only DCGM (`datacenter-gpu-manager`), with no `cuda-toolkit` at all. On aarch64 the module uses the **RHEL 10** `sbsa` repo instead (`RHEL_SBSA` in the script). Its packages resolved against Fedora 45's own libraries with no conflicts. NVIDIA does not list Fedora as a supported target for that repo; the smoke test is what shows it works. On x86_64 the module uses the Fedora repo for the running release.
+
+> **Verified, 2026-11-16, on the RTX Spark** (Fedora 45 aarch64, Windows driver 621.24, CUDA UMD 13.5): `./update-toolchain.sh cuda` installed `cuda-toolkit-13-5` 13.5.0 (127 packages, 5 GiB download, 8 GiB on disk) from `rhel10/sbsa`. `nvcc` 13.5.37 accepts GCC <= 16 and Fedora 45's default is 16.2.1, so no compat GCC was needed. The smoke test printed `NVIDIA RTX Spark N1X (6144-core Blackwell RTX GPU) (sm_121): kernel wrote 42`. A second run changed nothing and passed again. `rpm -qa` shows no `nvidia-driver`/`libnvidia`/`xorg-x11-drv-nvidia` packages. **Not run on x86_64:** the XPS below was set up by hand before the module existed.
+
+---
+
 ## Dell XPS-15-9510 (CUDA + llama.cpp)
 
-Machine-specific: everything in this section applies only to the Dell XPS-15-9510 and is **not** part of `./update-toolchain.sh` - no module installs or updates any of it.
+Machine-specific: everything in this section applies only to the Dell XPS-15-9510. llama.cpp and the model are **not** part of `./update-toolchain.sh`. The CUDA toolkit was installed by hand as written below; since 2026-11-16 the `cuda` module ([CUDA toolkit (WSL2)](#cuda-toolkit-wsl2)) covers it, but that module has not been run on this box yet. When it is, expect it to keep the toolkit matched to the driver, and re-check the `cuda-13.3` path in the llama.cpp configure line afterwards.
 
 **Hardware, as WSL2 sees it:** Intel Core i9-11900H (8 cores / 16 threads; AVX2, AVX-512 F/BW/VL, AVX-512 VNNI), NVIDIA GeForce RTX 3050 Ti Laptop GPU (compute capability 8.6, 4 GiB VRAM, ~3.3 GiB free at idle), and the 40 GB / 12 processors / 8 GB swap that `.wslconfig` hands the distro.
 
@@ -1404,6 +1433,7 @@ valgrind  3.27.1         dnf-managed - callgrind / memcheck (x86_64, 2026-10-06)
 heaptrack 1.5.0          dnf-managed, installed without weak deps - heap allocation profiler (x86_64, 2026-10-06)
 claude    2.1.183        native, linux-arm64, auto-updates enabled
 posh-git-sh 1.5.1       ~/code/** only
+cuda-toolkit 13.5.0     nvcc 13.5.37, /usr/local/cuda-13.5, from NVIDIA's rhel10/sbsa repo; `cuda` module (RTX Spark, Fedora 45 aarch64, 2026-11-16)
 ```
 
 *Verified on: 2026-07-17 · Surface Snapdragon · WSL2 Fedora aarch64 · full pass via `./update-toolchain.sh`*
@@ -1434,7 +1464,7 @@ Run this periodically to bring the entire toolchain current:
 ./update-toolchain.sh dotnet go    # or just the modules you want
 ```
 
-`update-toolchain.sh` is the executable, replay-safe version of this pass - each `scripts/update-*.sh` module is a no-op or clean overwrite when already current, and the `Go`, `jvm`, `.NET`, and `docker` modules additionally remove whatever they're superseding (old `/usr/local/go`; superseded SDKMAN patch releases within each major series; every stale SDK/runtime/pack/manifest-band across all four .NET channels, not just the 11.0 preview one; dangling images and containers pinned to a superseded image) rather than leaving it to accumulate. Modules: `base` (the [Base Dependencies](#base-dependencies) dnf list - the single one every language module's from-source build shares), `node` (npm + TypeScript), `go` (plus gopls, dlv, revive, benchstat, TinyGo from its release tarball under `~/.local/tinygo`), `jvm` (Java/Kotlin/Gradle, plus [GraalVM CE](#graalvm-ce-native-image) resolved against the Temurin default's major since `sdk upgrade` can't see it; patch-release prune; [async-profiler](#async-profiler) from its release tarball), `dotnet` (LTS + 9.0/8.0 runtimes + 11.0 preview, full stale-version prune, first install of `dotnet-trace`/`dotnet-counters`, `dotnet new`/`tool`/`workload` updates - prerelease-versioned tools like `dotnet-ef` track the preview channel until GA outranks it), `rust` (rustup, components, cargo tools including `samply` and `cargo-semver-checks`, nextest), `wasm` ([WebAssembly (WASM)](#webassembly-wasm): Rust's `wasm32-wasip1`/`wasm32-unknown-unknown`/`wasm32-unknown-emscripten` targets, `wasm-pack`, Emscripten SDK, wasmtime, .NET's `wasm-tools` workload), `android` ([Android (NDK)](#android-ndk): the NDK release zip under `/opt` with the superseded unpack removed, Rust's `aarch64-linux-android`/`x86_64-linux-android` targets, `cargo-ndk` - x86_64 host only, a loud exit-0 skip on the Snapdragon), `swift` (swiftly self-update + in-use toolchain update, which prunes the superseded toolchain itself; SwiftLint from its release zip), `ruby` (rbenv/ruby-build, newest patch of the primary series + each `RUBY_COMPAT_SERIES` entry, prunes everything else; `rbspy` from its release tarball), `php` (phpenv/php-build, prunes the superseded PHP build, re-installs `cargo-php` against the new build), `python` (plus maturin, pytest, ruff, mypy, pyperf, py-spy into the global build), `tools` (gh, [actionlint](#actionlint) + ShellCheck/pyflakes, pwsh, Mono, Chromium, perf/hyperfine/valgrind/heaptrack, posh-git-sh), `docker` (image refresh, dangling-image prune, clean-slate container removal). Claude Code isn't a module - it auto-updates itself on the `latest` channel.
+`update-toolchain.sh` is the executable, replay-safe version of this pass - each `scripts/update-*.sh` module is a no-op or clean overwrite when already current, and the `Go`, `jvm`, `.NET`, and `docker` modules additionally remove whatever they're superseding (old `/usr/local/go`; superseded SDKMAN patch releases within each major series; every stale SDK/runtime/pack/manifest-band across all four .NET channels, not just the 11.0 preview one; dangling images and containers pinned to a superseded image) rather than leaving it to accumulate. Modules: `base` (the [Base Dependencies](#base-dependencies) dnf list - the single one every language module's from-source build shares), `node` (npm + TypeScript), `go` (plus gopls, dlv, revive, benchstat, TinyGo from its release tarball under `~/.local/tinygo`), `jvm` (Java/Kotlin/Gradle, plus [GraalVM CE](#graalvm-ce-native-image) resolved against the Temurin default's major since `sdk upgrade` can't see it; patch-release prune; [async-profiler](#async-profiler) from its release tarball), `dotnet` (LTS + 9.0/8.0 runtimes + 11.0 preview, full stale-version prune, first install of `dotnet-trace`/`dotnet-counters`, `dotnet new`/`tool`/`workload` updates - prerelease-versioned tools like `dotnet-ef` track the preview channel until GA outranks it), `rust` (rustup, components, cargo tools including `samply` and `cargo-semver-checks`, nextest), `wasm` ([WebAssembly (WASM)](#webassembly-wasm): Rust's `wasm32-wasip1`/`wasm32-unknown-unknown`/`wasm32-unknown-emscripten` targets, `wasm-pack`, Emscripten SDK, wasmtime, .NET's `wasm-tools` workload), `android` ([Android (NDK)](#android-ndk): the NDK release zip under `/opt` with the superseded unpack removed, Rust's `aarch64-linux-android`/`x86_64-linux-android` targets, `cargo-ndk` - x86_64 host only, a loud exit-0 skip on the Snapdragon), `swift` (swiftly self-update + in-use toolchain update, which prunes the superseded toolchain itself; SwiftLint from its release zip), `ruby` (rbenv/ruby-build, newest patch of the primary series + each `RUBY_COMPAT_SERIES` entry, prunes everything else; `rbspy` from its release tarball), `php` (phpenv/php-build, prunes the superseded PHP build, re-installs `cargo-php` against the new build), `python` (plus maturin, pytest, ruff, mypy, pyperf, py-spy into the global build), `tools` (gh, [actionlint](#actionlint) + ShellCheck/pyflakes, pwsh, Mono, Chromium, perf/hyperfine/valgrind/heaptrack, posh-git-sh), `cuda` ([CUDA toolkit (WSL2)](#cuda-toolkit-wsl2): the toolkit matching the Windows driver's CUDA version, other versions removed, the newest GCC `nvcc` accepts, and a GPU smoke test - a loud exit-0 skip on a box with no NVIDIA GPU under WSL2), `docker` (image refresh, dangling-image prune, clean-slate container removal). Claude Code isn't a module - it auto-updates itself on the `latest` channel.
 
 `base`, `node`, `go`, `jvm`, `dotnet`, `rust`, `swift`, `ruby`, `php`, and `python` all bootstrap their own prerequisite when it's missing (fnm, Go itself, SDKMAN, dotnet, rustup, swiftly, rbenv, phpenv, pyenv respectively) rather than hard-failing - a fresh machine with nothing but `git`/`curl` on it runs `./update-toolchain.sh` end to end. `tools` never had a hard-fail prerequisite to begin with (every install there is unconditional or version-diffed). `docker`, `wasm` and `android` are the three exceptions: Docker Desktop's WSL integration is a manual Windows-side toggle (see [Docker](#docker)) that can't be scripted from inside WSL, `wasm` depends on `rust` and `dotnet` already being installed (both run earlier in `MODULES`), and `android` on `rust` - all hard-fail with a pointer back to the relevant section rather than bootstrapping a prerequisite themselves. `android` has one more exit that isn't a failure: on a non-x86_64 host it prints that no NDK host build exists for the architecture and exits 0, so a Snapdragon full pass keeps going (see [Android (NDK)](#android-ndk)).
 

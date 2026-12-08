@@ -20,7 +20,7 @@ case "$(uname -s)" in
 		;;
 	*)
 		MODULE_DIR="$SCRIPT_DIR/scripts"
-		MODULES=(base node go jvm dotnet rust wasm android swift ruby php python tools docker)
+		MODULES=(base node go jvm dotnet rust wasm android swift ruby php python tools cuda docker)
 		;;
 esac
 

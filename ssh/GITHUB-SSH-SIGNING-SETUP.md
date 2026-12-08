@@ -77,6 +77,10 @@ Host github.com
   IdentityFile ~/.ssh/id_ed25519_github.pub
 ```
 
+**Native Windows with Bitwarden's agent (no WSL, no bridge):** with the same three Windows prereqs above in place, run `configure-host-bitwarden.ps1`. It reads the public key from the agent (`ssh-add -L`; pass `-Match <regex>` if the agent holds more than one), writes it to `~\.ssh\id_ed25519_github.pub`, and sets git's signing config. It is signing only: it leaves `~\.ssh\config` and git's GitHub authentication alone.
+
+The one Windows-specific setting is `gpg.ssh.program = C:/Windows/System32/OpenSSH/ssh-keygen.exe`. Git for Windows bundles its own `ssh-keygen`, which expects a Unix socket in `SSH_AUTH_SOCK` and can't reach the named pipe; left at the default, signing fails with `No private key found for public key`. First used on the Spark 2026-11-16 (see `spark/README.md`).
+
 ---
 
 For hosts with the private key file on disk, once it's in place, run the configure script there:
